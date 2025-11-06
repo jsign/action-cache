@@ -57616,9 +57616,19 @@ async function extractTarArchive(archivePath, targetDir) {
  */
 function buildCacheKey(keyTemplate) {
     // Get GitHub context from environment
-    const org = (process.env.GITHUB_REPOSITORY || '').split('/')[0];
-    const repo = (process.env.GITHUB_REPOSITORY || '').split('/')[1];
-    const branch = (process.env.GITHUB_REF || '').replace('refs/heads/', '');
+    const org = (process.env.GITHUB_REPOSITORY || '').split('/')[0] || '';
+    const repo = (process.env.GITHUB_REPOSITORY || '').split('/')[1] || '';
+    // Handle branch extraction for both regular branches and pull requests
+    let branch;
+    const githubRef = process.env.GITHUB_REF || '';
+    if (githubRef.startsWith('refs/pull/')) {
+        // For pull requests, use the base branch (target branch)
+        branch = process.env.GITHUB_BASE_REF || 'master';
+    }
+    else {
+        // For regular branches, remove the refs/heads/ prefix
+        branch = githubRef.replace('refs/heads/', '') || '';
+    }
     const workflow = process.env.GITHUB_WORKFLOW || '';
     // Replace placeholders in the key template
     let key = keyTemplate
@@ -57640,17 +57650,23 @@ function generateRestoreKeys(primaryKey, additionalKeys) {
     // Add user-provided restore keys
     for (const key of additionalKeys) {
         if (key && key !== primaryKey) {
-            keys.push(buildCacheKey(key));
+            const builtKey = buildCacheKey(key);
+            if (!keys.includes(builtKey)) {
+                keys.push(builtKey);
+            }
         }
     }
     // Generate hierarchical fallback keys
-    // For example: org/repo/feature/workflow/key -> org/repo/main/workflow/key
+    // For example: org/repo/feature/workflow/key -> org/repo/master/workflow/key
     const parts = primaryKey.replace('.tar.lz4', '').split('/');
     if (parts.length >= 4) {
-        // Try with main branch
-        const mainKey = [...parts];
-        mainKey[2] = 'main'; // Replace branch with 'main'
-        keys.push(mainKey.join('/') + '.tar.lz4');
+        // Try with master branch
+        const masterKey = [...parts];
+        masterKey[2] = 'master'; // Replace branch with 'master'
+        const masterKeyStr = masterKey.join('/') + '.tar.lz4';
+        if (!keys.includes(masterKeyStr)) {
+            keys.push(masterKeyStr);
+        }
     }
     return keys;
 }
